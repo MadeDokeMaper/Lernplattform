@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ER-Modell → Relationenschema</title>
+<style>
+  :root {
+    --ok: #2e9e4f;
+    --ok-bg: #d9f3e1;
+    --bad: #c0392b;
+    --bad-bg: #fbe0dd;
+    --primary: #2c5aa0;
+    --beziehung: #c26a00;
+    --grey: #f2f4f7;
+    --border: #c9d1dc;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "Segoe UI", Arial, sans-serif;
+    margin: 0; padding: 16px;
+    background: #fff; color: #222;
+  }
+  h1 { margin: 0 0 4px; font-size: 1.5rem; }
+  .hinweis { margin: 0 0 12px; color: #555; font-size: .95rem; }
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; align-items: center; }
+  button, select {
+    padding: 6px 12px; border: 1px solid var(--border);
+    border-radius: 6px; background: var(--grey); cursor: pointer; font-size: .95rem;
+  }
+  button:hover { background: #e4e8ee; }
+  .layout { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 800px) { .layout { grid-template-columns: 1fr; } }
+  .panel { border: 1px solid var(--border); border-radius: 8px; padding: 12px; min-height: 300px; }
+  .panel h2 { margin: 0 0 10px; font-size: 1.1rem; }
+
+  /* ER-Modell (links) */
+  .quelle {
+    border: 2px solid var(--primary); border-radius: 6px;
+    margin-bottom: 12px; padding: 8px; background: #f7faff;
+  }
+  .quelle.beziehung { border-color: var(--beziehung); background: #fff8ef; }
+  .quelle-kopf {
+    display: inline-block; font-weight: bold; padding: 4px 10px;
+    background: var(--primary); color: #fff; border-radius: 4px;
+    cursor: grab; margin-bottom: 8px; user-select: none;
+  }
+  .quelle.beziehung .quelle-kopf { background: var(--beziehung); }
+  .quelle-info { font-size: .85rem; color: #555; margin-left: 8px; }
+  .attribute { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    display: inline-block; padding: 3px 10px; border: 1px solid var(--primary);
+    border-radius: 14px; background: #fff; cursor: grab; user-select: none; font-size: .9rem;
+  }
+  .quelle.beziehung .chip { border-color: var(--beziehung); }
+  .chip.schluessel { text-decoration: underline; font-weight: 600; }
+
+  /* Relationenschema (rechts) */
+  #schema-bereich { background: #fcfcfd; }
+  #schema-bereich.dragover { background: #eef4ff; border-color: var(--primary); }
+  .relation {
+    border: 2px solid #888; border-radius: 6px; margin-bottom: 12px; padding: 8px; background: #fff;
+  }
+  .relation-kopf { font-weight: bold; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }
+  .relation-attribute { display: flex; flex-wrap: wrap; gap: 6px; min-height: 28px; padding: 4px; border-radius: 4px; }
+  .relation-attribute.dragover { background: #eef4ff; }
+  .eintrag {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 3px 8px; border: 1px solid #888; border-radius: 14px; background: #fff; font-size: .9rem;
+  }
+  .eintrag.ok { background: var(--ok-bg); border-color: var(--ok); color: #14532d; }
+  .eintrag.bad { background: var(--bad-bg); border-color: var(--bad); color: #7a1c12; }
+  .eintrag .rolle { cursor: pointer; font-size: .75rem; padding: 1px 5px; border-radius: 8px; background: #e6e9ef; border: 1px solid #bbb; }
+  .eintrag .rolle.aktiv { background: #ffe8a3; border-color: #c9a300; font-weight: bold; }
+  .eintrag .del, .relation .del { cursor: pointer; color: #888; font-weight: bold; margin-left: 2px; }
+  .eintrag .del:hover, .relation .del:hover { color: var(--bad); }
+  .eintrag.pk-markiert > .label { text-decoration: underline; }
+  .eintrag.fk-markiert::after { content: " (FK)"; font-size: .75rem; color: #555; }
+  .leer { color: #999; font-style: italic; }
+  #feedback { margin-top: 10px; font-weight: 600; }
+  .loesung { margin-top: 12px; padding: 10px; background: var(--grey); border-radius: 6px; font-family: Consolas, monospace; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+
+<h1>ER-Modell → Relationenschema</h1>
+<p class="hinweis">
+  Ziehe Entitätstypen (<span style="color:var(--primary);font-weight:bold">blau</span>) und – falls nötig –
+  Beziehungstypen (<span style="color:var(--beziehung);font-weight:bold">orange</span>) in den rechten Bereich,
+  um Relationen anzulegen. Ziehe anschließend Attribute in die passende Relation. Mit den Schaltflächen
+  <b>PK</b> (Primärschlüssel) und <b>FK</b> (Fremdschlüssel) legst du die Rolle des Attributs fest.
+  Fremdschlüssel kommen aus der Gegenseite der Beziehung (Beschriftung im Chip). Beziehungen, die keine eigene
+  Relation brauchen, werden als Fremdschlüssel in einer bestehenden Relation abgebildet.
+  Korrekte Einträge werden <span style="color:var(--ok);font-weight:bold">grün</span> markiert.
+</p>
+
+<div class="toolbar">
+  <label for="aufgabe-wahl">Aufgabe:</label>
+  <select id="aufgabe-wahl"></select>
+  <button id="btn-pruefen">Prüfen</button>
+  <button id="btn-loesung">Lösung anzeigen</button>
+  <button id="btn-reset">Zurücksetzen</button>
+</div>
+
+<div class="layout">
+  <section class="panel">
+    <h2>ER-Modell</h2>
+    <div id="er-bereich"></div>
+  </section>
+
+  <section class="panel" id="schema-bereich">
+    <h2>Relationenschema</h2>
+    <div id="relationen"></div>
+    <div id="feedback"></div>
+    <div id="loesung"></div>
+  </section>
+</div>
+
+<script>
+/* =====================================================================
+   1) ZENTRALE DEFINITIONEN – hier (und nur hier) wird Fachwissen festgelegt.
+   ===================================================================== */
+
+/* Rollen, die ein Eintrag im Schema haben kann (Reihenfolge = Anzeige) */
+const ROLLEN = {
+  PK: { titel: "Primärschlüssel" },
+  FK: { titel: "Fremdschlüssel" }
+};
+
+/* Kardinalitäten: Wie wird eine Beziehung abgebildet?
+   - eigeneRelation: true  → Beziehung wird zu eigener Relation
+   - fkSeite(b):  Entität, die den Fremdschlüssel erhält (nur wenn keine eigene Relation)
+   - ziel(b):     Entität, auf die der Fremdschlüssel verweist
+   Neue Kardinalität = neuer Eintrag. */
+const KARDINALITAETEN = {
+  "n:m": { eigeneRelation: true },
+  "1:n": { fkSeite: b => b.nach, ziel: b => b.von  },
+  "n:1": { fkSeite: b => b.von,  ziel: b => b.nach },
+  "1:1": { fkSeite: b => b.von,  ziel: b => b.nach }  // Festlegung: FK bei "von"
+};
+
+/* Aufgaben: ER-Modell einmalig beschreiben.
+   - entitaeten:  name, attribute (key:true = Primärschlüssel)
+   - beziehungen: name, von, nach, kardinalitaet, optional attribute
+     (bei n:m werden Beziehungsattribute Teil der Beziehungsrelation).
+   - optional fkName: eigener Fremdschlüsselname (nötig bei reflexiven oder
+     mehrfachen Beziehungen zwischen denselben Entitäten). */
+const AUFGABEN = [
+  {
+    titel: "Schule: Schüler – Klasse (n:1)",
+    entitaeten: [
+      { name: "Klasse",   attribute: [ {name:"KlassenID", key:true}, {name:"Bezeichnung"}, {name:"Raum"} ] },
+      { name: "Schueler", attribute: [ {name:"SchuelerID", key:true}, {name:"Name"}, {name:"Geburtsdatum"} ] }
+    ],
+    beziehungen: [
+      { name: "besucht", von: "Schueler", nach: "Klasse", kardinalitaet: "n:1" }
+    ]
+  },
+  {
+    titel: "Verlag: Verlag – Buch (1:n)",
+    entitaeten: [
+      { name: "Verlag", attribute: [ {name:"VerlagID", key:true}, {name:"Name"}, {name:"Ort"} ] },
+      { name: "Buch",   attribute: [ {name:"ISBN", key:true}, {name:"Titel"}, {name:"Erscheinungsjahr"} ] }
+    ],
+    beziehungen: [
+      { name: "verlegt", von: "Verlag", nach: "Buch", kardinalitaet: "1:n" }
+    ]
+  },
+  {
+    titel: "Bürger: Person – Personalausweis (1:1)",
+    entitaeten: [
+      { name: "Person",          attribute: [ {name:"PersonID", key:true}, {name:"Name"}, {name:"Wohnort"} ] },
+      { name: "Personalausweis", attribute: [ {name:"AusweisNr", key:true}, {name:"GueltigBis"} ] }
+    ],
+    beziehungen: [
+      { name: "besitzt", von: "Personalausweis", nach: "Person", kardinalitaet: "1:1" }
+    ]
+  },
+  {
+    titel: "Bibliothek: Buch – Autor (n:m)",
+    entitaeten: [
+      { name: "Buch",  attribute: [ {name:"ISBN", key:true}, {name:"Titel"}, {name:"Verlag"} ] },
+      { name: "Autor", attribute: [ {name:"AutorID", key:true}, {name:"Name"}, {name:"Land"} ] }
+    ],
+    beziehungen: [
+      { name: "schreibt", von: "Autor", nach: "Buch", kardinalitaet: "n:m",
+        attribute: [ {name:"Jahr"} ] }
+    ]
+  },
+  {
+    titel: "Hochschule: Student – Vorlesung (n:m mit Attribut)",
+    entitaeten: [
+      { name: "Student",   attribute: [ {name:"MatrNr", key:true}, {name:"Name"}, {name:"Studiengang"} ] },
+      { name: "Vorlesung", attribute: [ {name:"VorlNr", key:true}, {name:"Titel"}, {name:"ECTS"} ] }
+    ],
+    beziehungen: [
+      { name: "belegt", von: "Student", nach: "Vorlesung", kardinalitaet: "n:m",
+        attribute: [ {name:"Semester"}, {name:"Note"} ] }
+    ]
+  },
+  {
+    titel: "Firma: Mitarbeiter – Abteilung – Projekt",
+    entitaeten: [
+      { name: "Abteilung",   attribute: [ {name:"AbtNr", key:true}, {name:"Bezeichnung"} ] },
+      { name: "Mitarbeiter", attribute: [ {name:"PersNr", key:true}, {name:"Name"}, {name:"Gehalt"} ] },
+      { name: "Projekt",     attribute: [ {name:"ProjNr", key:true}, {name:"Titel"} ] }
+    ],
+    beziehungen: [
+      { name: "gehoert_zu",  von: "Mitarbeiter", nach: "Abteilung", kardinalitaet: "n:1" },
+      { name: "arbeitet_an", von: "Mitarbeiter", nach: "Projekt",   kardinalitaet: "n:m",
+        attribute: [ {name:"Stunden"} ] }
+    ]
+  },
+  {
+    titel: "Firma: Mitarbeiter – Vorgesetzter (reflexiv 1:n)",
+    entitaeten: [
+      { name: "Mitarbeiter", attribute: [ {name:"PersNr", key:true}, {name:"Name"}, {name:"Gehalt"} ] }
+    ],
+    beziehungen: [
+      { name: "leitet", von: "Mitarbeiter", nach: "Mitarbeiter", kardinalitaet: "1:n",
+        fkName: "VorgesetzterNr" }
+    ]
+  },
+  {
+    titel: "Kino: Film – Kino – Vorführung (mehrere n:m)",
+    entitaeten: [
+      { name: "Film", attribute: [ {name:"FilmID", key:true}, {name:"Titel"}, {name:"Dauer"} ] },
+      { name: "Kino", attribute: [ {name:"KinoID", key:true}, {name:"Name"}, {name:"Stadt"} ] },
+      { name: "Kunde", attribute: [ {name:"KundenID", key:true}, {name:"Name"} ] }
+    ],
+    beziehungen: [
+      { name: "zeigt",  von: "Kino",  nach: "Film", kardinalitaet: "n:m",
+        attribute: [ {name:"Spielzeit"} ] },
+      { name: "bewertet", von: "Kunde", nach: "Film", kardinalitaet: "n:m",
+        attribute: [ {name:"Sterne"} ] }
+    ]
+  }
+];
+
+/* =====================================================================
+   2) ABLEITUNG – alles Weitere wird aus AUFGABEN berechnet (keine Doppelpflege)
+   ===================================================================== */
+
+/* Primärschlüssel-Attributname einer Entität */
+function pkName(aufgabe, entName) {
+  return aufgabe.entitaeten.find(e => e.name === entName)
+    .attribute.find(a => a.key).name;
+}
+
+/* Name des Fremdschlüssels: Standard = PK der Zielentität, überschreibbar */
+function fkName(aufgabe, b, zielEntitaet) {
+  return b.fkName || pkName(aufgabe, zielEntitaet);
+}
+
+/* Beziehungen, die zu eigenen Relationen werden */
+const hatEigeneRelation = b => !!KARDINALITAETEN[b.kardinalitaet].eigeneRelation;
+
+/* Alle Quellen, die als Relation angelegt werden dürfen (Entitäten + n:m-Beziehungen).
+   typ steuert Darstellung (CSS-Klasse) und Dragdaten. */
+function relationsQuellen(aufgabe) {
+  return [
+    ...aufgabe.entitaeten.map(e => ({
+      typ: "entitaet", name: e.name,
+      attribute: e.attribute, info: ""
+    })),
+    ...aufgabe.beziehungen.filter(hatEigeneRelation).map(b => ({
+      typ: "beziehung", name: b.name,
+      attribute: [
+        /* Fremdschlüssel-Chips der beiden Seiten als ziehbare Attribute */
+        { name: fkName(aufgabe, b, b.von),  key: true, fk: true, beschriftung: `${b.von}` },
+        { name: fkName(aufgabe, b, b.nach), key: true, fk: true, beschriftung: `${b.nach}` },
+        ...(b.attribute || [])
+      ],
+      info: `${b.von} — ${b.nach} (${b.kardinalitaet})`
+    }))
+  ];
+}
+
+/* Musterlösung: relationName -> { eintraege:[{name, rollen:Set}] } */
+function leiteLoesungAb(aufgabe) {
+  const rel = {};
+  const eintrag = (name, ...rollen) => ({ name, rollen: new Set(rollen) });
+
+  aufgabe.entitaeten.forEach(e => {
+    rel[e.name] = { eintraege: e.attribute.map(a =>
+      a.key ? eintrag(a.name, "PK") : eintrag(a.name)) };
+  });
+
+  aufgabe.beziehungen.forEach(b => {
+    const k = KARDINALITAETEN[b.kardinalitaet];
+    if (k.eigeneRelation) {
+      rel[b.name] = { eintraege: [
+        eintrag(fkName(aufgabe, b, b.von),  "PK", "FK"),
+        eintrag(fkName(aufgabe, b, b.nach), "PK", "FK"),
+        ...(b.attribute || []).map(a => eintrag(a.name))
+      ]};
+    } else {
+      const ziel = k.ziel(b);
+      rel[k.fkSeite(b)].eintraege.push(eintrag(fkName(aufgabe, b, ziel), "FK"));
+    }
+  });
+  return rel;
+}
+
+/* Beziehungstext für die ER-Anzeige */
+const beziehungsText = b => `${b.von} —[${b.name}]— ${b.nach} (${b.kardinalitaet})`;
+
+/* =====================================================================
+   3) ZUSTAND
+   ===================================================================== */
+let aktuelleAufgabe = null;
+let loesung = null;
+let benutzer = []; // [{ name, eintraege:[{name, rollen:Set, geprueft}] }]
+
+/* =====================================================================
+   4) HILFSFUNKTIONEN
+   ===================================================================== */
+const $ = id => document.getElementById(id);
+
+function gleicheRollen(a, b) {
+  return a.size === b.size && [...a].every(r => b.has(r));
+}
+
+function pruefeEintrag(relName, eintrag) {
+  const soll = loesung[relName];
+  const treffer = soll && soll.eintraege.find(e => e.name === eintrag.name);
+  return !!treffer && gleicheRollen(treffer.rollen, eintrag.rollen);
+}
+
+const relationVorhanden = name => benutzer.some(r => r.name === name);
+
+/* Kleine Hilfe zum Erzeugen von DOM-Elementen */
+function el(tag, klasse, text) {
+  const e = document.createElement(tag);
+  if (klasse) e.className = klasse;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+/* =====================================================================
+   5) RENDERING
+   ===================================================================== */
+function renderER() {
+  const c = $("er-bereich");
+  c.innerHTML = "";
+
+  relationsQuellen(aktuelleAufgabe).forEach(q => {
+    const box = el("div", "quelle" + (q.typ === "beziehung" ? " beziehung" : ""));
+
+    const kopf = el("div", "quelle-kopf", q.name);
+    kopf.draggable = true;
+    kopf.addEventListener("dragstart", ev => setzeDrag(ev, { typ: "relation", name: q.name }));
+    box.appendChild(kopf);
+    if (q.info) box.appendChild(el("span", "quelle-info", q.info));
+
+    const attrs = el("div", "attribute");
+    q.attribute.forEach(a => attrs.appendChild(erzeugeChip(a, q.name)));
+    box.appendChild(attrs);
+    c.appendChild(box);
+  });
+
+  /* Beziehungen, die ohne eigene Relation auskommen, als Text */
+  const nurText = aktuelleAufgabe.beziehungen.filter(b => !hatEigeneRelation(b));
+  if (nurText.length) {
+    const div = el("div", "quelle");
+    div.appendChild(el("b", null, "Weitere Beziehungen (als Fremdschlüssel abzubilden):"));
+    const ul = el("ul");
+    nurText.forEach(b => ul.appendChild(el("li", null, beziehungsText(b))));
+    div.appendChild(ul);
+    c.appendChild(div);
+  }
+}
+
+function erzeugeChip(attr, herkunft) {
+  const text = attr.beschriftung ? `${attr.name} (${attr.beschriftung})` : attr.name;
+  const chip = el("span", "chip" + (attr.key ? " schluessel" : ""), text);
+  chip.draggable = true;
+  chip.addEventListener("dragstart", ev =>
+    setzeDrag(ev, { typ: "attribut", name: attr.name, herkunft }));
+  return chip;
+}
+
+function renderSchema() {
+  const c = $("relationen");
+  c.innerHTML = "";
+  if (!benutzer.length) {
+    c.appendChild(el("span", "leer", "Ziehe einen Entitäts- oder Beziehungstyp hierher …"));
+    return;
+  }
+  benutzer.forEach((rel, ri) => {
+    const box = el("div", "relation");
+
+    const kopf = el("div", "relation-kopf");
+    kopf.appendChild(el("span", null, rel.name));
+    const del = el("span", "del", "✕");
+    del.title = "Relation entfernen";
+    del.onclick = () => { benutzer.splice(ri, 1); renderSchema(); };
+    kopf.appendChild(del);
+    box.appendChild(kopf);
+
+    const liste = el("div", "relation-attribute");
+    liste.addEventListener("dragover", ev => { ev.preventDefault(); ev.stopPropagation(); liste.classList.add("dragover"); });
+    liste.addEventListener("dragleave", () => liste.classList.remove("dragover"));
+    liste.addEventListener("drop", ev => {
+      ev.preventDefault(); ev.stopPropagation(); liste.classList.remove("dragover");
+      const d = holeDrag(ev);
+      if (d && d.typ === "attribut") fuegeAttributHinzu(ri, d.name);
+    });
+
+    if (!rel.eintraege.length) liste.appendChild(el("span", "leer", "Attribute hierher ziehen …"));
+    rel.eintraege.forEach((e, ei) => liste.appendChild(erzeugeEintrag(rel, e, ei)));
+    box.appendChild(liste);
+    c.appendChild(box);
+  });
+}
+
+function erzeugeEintrag(rel, e, ei) {
+  const span = el("span", "eintrag");
+  if (e.geprueft) span.classList.add(pruefeEintrag(rel.name, e) ? "ok" : "bad");
+  if (e.rollen.has("PK")) span.classList.add("pk-markiert");
+  if (e.rollen.has("FK")) span.classList.add("fk-markiert");
+
+  span.appendChild(el("span", "label", e.name));
+
+  Object.entries(ROLLEN).forEach(([rolle, def]) => {
+    const b = el("span", "rolle" + (e.rollen.has(rolle) ? " aktiv" : ""), rolle);
+    b.title = def.titel;
+    b.onclick = () => {
+      e.rollen.has(rolle) ? e.rollen.delete(rolle) : e.rollen.add(rolle);
+      pruefeAlle(true);
+    };
+    span.appendChild(b);
+  });
+
+  const del = el("span", "del", "✕");
+  del.title = "Entfernen";
+  del.onclick = () => { rel.eintraege.splice(ei, 1); renderSchema(); };
+  span.appendChild(del);
+  return span;
+}
+
+/* =====================================================================
+   6) DRAG & DROP
+   ===================================================================== */
+function setzeDrag(ev, daten) {
+  ev.dataTransfer.setData("text/plain", JSON.stringify(daten));
+  ev.dataTransfer.effectAllowed = "copy";
+}
+function holeDrag(ev) {
+  try { return JSON.parse(ev.dataTransfer.getData("text/plain")); } catch { return null; }
+}
+
+function fuegeRelationHinzu(name) {
+  if (relationVorhanden(name)) return;
+  benutzer.push({ name, eintraege: [] });
+  renderSchema();
+}
+function fuegeAttributHinzu(relIndex, attrName) {
+  const rel = benutzer[relIndex];
+  if (rel.eintraege.some(e => e.name === attrName)) return; // keine Duplikate
+  rel.eintraege.push({ name: attrName, rollen: new Set(), geprueft: false });
+  pruefeAlle(true);
+}
+
+function initDropzone() {
+  const z = $("schema-bereich");
+  z.addEventListener("dragover", ev => { ev.preventDefault(); z.classList.add("dragover"); });
+  z.addEventListener("dragleave", () => z.classList.remove("dragover"));
+  z.addEventListener("drop", ev => {
+    ev.preventDefault(); z.classList.remove("dragover");
+    const d = holeDrag(ev);
+    if (d && d.typ === "relation") fuegeRelationHinzu(d.name);
+  });
+}
+
+/* =====================================================================
+   7) PRÜFEN / LÖSUNG
+   ===================================================================== */
+function pruefeAlle(still = false) {
+  benutzer.forEach(r => r.eintraege.forEach(e => e.geprueft = true));
+  renderSchema();
+
+  const gesamtSoll = Object.values(loesung).reduce((s, r) => s + r.eintraege.length, 0);
+  const richtig = benutzer.reduce((s, r) =>
+    s + r.eintraege.filter(e => pruefeEintrag(r.name, e)).length, 0);
+  const vollstaendig = richtig === gesamtSoll
+    && benutzer.length === Object.keys(loesung).length
+    && benutzer.every(r => r.eintraege.length === loesung[r.name]?.eintraege.length);
+
+  const fb = $("feedback");
+  if (still && !vollstaendig) { fb.textContent = ""; return; }
+  fb.style.color = vollstaendig ? "var(--ok)" : "#444";
+  fb.textContent = vollstaendig
+    ? "🎉 Perfekt! Das Relationenschema ist vollständig und korrekt."
+    : `${richtig} von ${gesamtSoll} Einträgen korrekt.`;
+}
+
+function formatiereEintrag(e) {
+  const fk = e.rollen.has("FK") ? " (FK)" : "";
+  return (e.rollen.has("PK") ? `_${e.name}_` : e.name) + fk;
+}
+
+function zeigeLoesung() {
+  const text = Object.entries(loesung).map(([name, r]) =>
+    `${name}(${r.eintraege.map(formatiereEintrag).join(", ")})`).join("\n");
+  $("loesung").innerHTML = "";
+  $("loesung").appendChild(el("div", "loesung",
+    `${text}\n\n_unterstrichen_ = Primärschlüssel, (FK) = Fremdschlüssel`));
+}
+
+/* =====================================================================
+   8) INITIALISIERUNG
+   ===================================================================== */
+function ladeAufgabe(index) {
+  aktuelleAufgabe = AUFGABEN[index];
+  loesung = leiteLoesungAb(aktuelleAufgabe);
+  benutzer = [];
+  $("feedback").textContent = "";
+  $("loesung").innerHTML = "";
+  renderER();
+  renderSchema();
+}
+
+function init() {
+  const sel = $("aufgabe-wahl");
+  AUFGABEN.forEach((a, i) => sel.appendChild(Object.assign(el("option"), { value: i, textContent: a.titel })));
+  sel.onchange = () => ladeAufgabe(+sel.value);
+  $("btn-pruefen").onclick = () => pruefeAlle(false);
+  $("btn-loesung").onclick = zeigeLoesung;
+  $("btn-reset").onclick = () => ladeAufgabe(+sel.value);
+  initDropzone();
+  ladeAufgabe(0);
+}
+init();
+</script>
+</body>
+</html>
